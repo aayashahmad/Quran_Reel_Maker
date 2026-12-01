@@ -383,8 +383,12 @@
   .prophecy-card .pc-body { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
   .prophecy-card b { color: var(--gold2); font-size: 18px; }
   .prophecy-card .pc-body > span { font-size: 14px; opacity: .85; }
-  .prophecy-card .pc-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-  .prophecy-card .pc-tags i { font: normal 12px system-ui, sans-serif; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); }
+  .prophecy-card .pc-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+  /* one height for every pill (the tall Urdu script used to stretch them all and sit low) */
+  .prophecy-card .pc-tags i { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px;
+    box-sizing: border-box; font: normal 12px/1 system-ui, sans-serif; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--line); white-space: nowrap; }
+  .prophecy-card .pc-tags i[lang="ur"] { font: normal 14px/1 "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", system-ui, sans-serif; padding-top: 2px; }
   .prophecy-card .pc-go { font-size: 22px; color: var(--gold2); }
   .about .links a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--gold2); text-decoration: none; font-size: 14px; }
   footer { text-align: center; padding: 10px 16px 44px; color: var(--muted); }
