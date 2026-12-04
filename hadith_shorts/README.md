@@ -20,8 +20,8 @@ reuses the shared hadith data, fonts, animated backgrounds and the YouTube login
    and can end with a narrator's note), keep the plain layout.
 6. **Render** with FFmpeg: opening hook (Arabic + topic), the Arabic with the English lit part by part, and a closing
    card (reference, sunnah.com link, translator). H.264 + AAC, thumbnail and a metadata JSON with the scene plan.
-6. **Check**: Arabic shaping (libraqm), source text, size, length, codecs and audio level.
-7. **Upload** (only if `ENABLE_PUBLICATION=true`) with the configured privacy, optionally scheduled.
+7. **Check**: Arabic shaping (libraqm), source text, size, length, codecs and audio level.
+8. **Upload** (only if `ENABLE_PUBLICATION=true`) with the configured privacy, optionally scheduled.
 
 ## Commands
 ```
