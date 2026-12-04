@@ -12,7 +12,7 @@ import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from hadith_shorts import publish, render, settings, source, store, themes, validate
+from hadith_shorts import explain, instagram, publish, render, settings, source, store, themes, validate
 
 
 def today():
@@ -40,21 +40,41 @@ def make(db, h, day, upload=False, lang="en"):
     problems = validate.content(h, lang)
     if problems:
         raise RuntimeError("; ".join(problems))
-    res = render.build(h, out, log=lambda m: print("  " + m), lang=lang)
+    e = explain.for_ref(h.ref, lang)
+    res = render.build(h, out, log=lambda m: print("  " + m), lang=lang, explanation=e)
     problems = validate.media(res["video"])
     if problems:
         raise RuntimeError("video check failed: " + "; ".join(problems))
-    title, desc, tags = publish.metadata(h, res["title"], lang)
+    title, desc, tags = publish.metadata(h, res["title"], lang, e)
     meta = {"ref": h.ref, "lang": lang, "urdu_shown": h.urdu if lang == "ur" else "", "citation": h.citation, "url": h.url, "book": h.book, "narrator": h.narrator,
             "translator": h.translator, "source": h.source, "arabic_shown": h.arabic, "arabic_is_excerpt": h.arabic_is_excerpt,
             "english": h.english, "theme": res["theme"], "seconds": round(res["seconds"], 2), "youtube_title": title,
-            "youtube_description": desc, "tags": tags, "plan": res["plan"]}
+            "youtube_description": desc, "tags": tags, "plan": res["plan"],
+            "explanation": {"hadeethenc_id": e["id"], "url": e["url"], "lessons_in_video": res["lessons"]} if e else None}
     res["video"].with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     vid = store.add_video(db, day, h.ref, title, res["video"], "rendered", lang=lang)
     store.log(db, "info", f"rendered {res['video'].name} ({res['seconds']:.1f}s), all checks passed", h.ref)
     if upload:
         do_upload(db, vid, day, res["video"], res["thumbnail"], title, desc, tags, h.ref)
+        post_instagram(db, vid, res["video"], h, lang, e)
     return res
+
+
+def post_instagram(db, vid, path, h, lang, e):
+    """The same video as an Instagram Reel, when the Mac has an Instagram login (~/.quranreel-instagram). A failure
+    here never stops the YouTube side; it is logged and the next video tries again."""
+    if not instagram.configured():
+        return
+    row = db.execute("SELECT instagram_id FROM videos WHERE id = ?", (vid,)).fetchone()
+    if row and row["instagram_id"]:
+        return
+    try:
+        mid = instagram.post_reel(path, instagram.caption(h, lang, e))
+    except Exception as ex:
+        store.log(db, "warning", f"Instagram Reel not posted: {ex.__class__.__name__}: {str(ex)[:300]}", h.ref)
+        return
+    store.update_video(db, vid, instagram_id=mid)
+    store.log(db, "info", f"posted to Instagram (media {mid})", h.ref)
 
 
 def do_upload(db, vid, day, path, thumb, title, desc, tags, ref):
@@ -114,15 +134,20 @@ def daily_slot(db, day, lang="en"):
         if path.exists() and not validate.media(path):
             h = source.get(done["ref"])
             vlang = done["lang"] or "en"
-            title, desc, tags = publish.metadata(h, themes.title(themes.detect(h.english), vlang), vlang)
+            e = explain.for_ref(h.ref, vlang)
+            title, desc, tags = publish.metadata(h, themes.title(themes.detect(h.english), vlang), vlang, e)
             thumb = path.with_name(path.stem + "_thumbnail.jpg")
             do_upload(db, done["id"], day, path, thumb if thumb.exists() else None, title, desc, tags, h.ref)
+            post_instagram(db, done["id"], path, h, vlang, e)
             return 0
     if done and not settings.ENABLE_PUBLICATION:
         print(f"{day}: already made ({done['ref']}); publication is off.")
         return 0
     posted = [source.get(r["ref"]) for r in db.execute("SELECT ref FROM videos WHERE status IN ('uploading', 'uploaded')")]
-    for ref in source.candidates(settings.HADITH_COLLECTIONS, lang=lang):
+    # hadith with a scholar's explanation (HadeethEnc) first, so the video can teach its lessons
+    pool = source.candidates(settings.HADITH_COLLECTIONS, lang=lang)
+    pool = sorted(pool, key=lambda r: explain.for_ref(r, lang) is None)          # (stable: reach order kept)
+    for ref in pool:
         if store.used(db, ref):
             continue
         if any(source.same_saying(source.get(ref), p) for p in posted):

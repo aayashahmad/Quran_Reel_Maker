@@ -32,9 +32,12 @@ def connect(path=None):
     db = sqlite3.connect(path or settings.DB_PATH)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
-    if "lang" not in [r[1] for r in db.execute("PRAGMA table_info(videos)")]:
+    cols = [r[1] for r in db.execute("PRAGMA table_info(videos)")]
+    if "lang" not in cols:
         db.execute("ALTER TABLE videos ADD COLUMN lang TEXT")       # databases from before Urdu videos
-        db.commit()
+    if "instagram_id" not in cols:
+        db.execute("ALTER TABLE videos ADD COLUMN instagram_id TEXT")   # the same video as an Instagram Reel
+    db.commit()
     return db
 
 

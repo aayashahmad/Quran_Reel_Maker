@@ -96,3 +96,33 @@ Install the 20-minute timer once (Terminal):
 
 Log: `~/hadith-bot/output/laptop.log`. Stop: `launchctl bootout gui/$(id -u)/com.quranreel.hadith`.
 Real footage needs the Pexels key in `~/.quranreel-pexels` (one line, typed by the owner; never in git).
+
+## Explanation and lessons (HadeethEnc.com)
+
+Hadith that HadeethEnc.com (the Encyclopedia of Translated Prophetic Hadiths, reviewed by scholars) explains are
+chosen first. After the Prophet's ﷺ words the video shows and reads up to three of its lessons, whole and unchanged,
+as numbered cards; the YouTube description and the Instagram caption carry every lesson and the whole explanation
+(or, when it is too long, a link to it) with HadeethEnc's name and the hadith's page. Nothing is written by us or by
+an AI. The matches are in `hadith_shorts/explanations.json`; rebuild them with `python -m hadith_shorts.explain build`.
+
+## Instagram (Reels)
+
+After each YouTube upload the Mac posts the same video as a Reel, if it has an Instagram login. Only Instagram:
+nothing is posted to Facebook. GitHub's backup runs do not post to Instagram. One-time setup, done by the owner
+(never share the token or your password with anyone):
+
+1. Your Instagram account must be Professional (Instagram app → Settings → Account type and tools → Creator).
+2. developers.facebook.com → My Apps → Create app → use case "Manage messaging & content on Instagram" → create.
+3. In the app: Instagram → "API setup with Instagram login" → "Generate access tokens" → Add account → log in to
+   Instagram in Meta's own window and allow the permissions (instagram_business_basic,
+   instagram_business_content_publish) → copy the token it shows.
+   (If it says the account is not a tester: App roles → Roles → Instagram Testers → add your account, then accept
+   in Instagram → Settings → Website permissions → Apps and websites → Tester invites.)
+4. With the token copied, run in Terminal (it is saved from the clipboard, so it never shows on screen):
+
+       pbpaste | python3 -c 'import json,sys; print(json.dumps({"token": sys.stdin.read().strip()}))' > ~/.quranreel-instagram && chmod 600 ~/.quranreel-instagram
+
+5. Check it: `cd ~/hadith-bot && .venv/bin/python -m hadith_shorts.instagram check`
+
+The token lasts 60 days and is refreshed automatically each week while the Mac posts. To stop posting to Instagram,
+delete `~/.quranreel-instagram`.

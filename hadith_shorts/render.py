@@ -16,10 +16,15 @@ from hadith_shorts import settings, source, themes, tts
 W, H = settings.VIDEO_WIDTH, settings.VIDEO_HEIGHT
 AR_FONT, EN_FONT, UR_FONT = "Amiri-Regular.ttf", "Amiri-Regular.ttf", "NotoNastaliqUrdu.ttf"
 TEXT = {"en": {"head": "DAILY SAHIH HADITH", "excerpt": "(the Prophet's ﷺ words, from the full narration)",
-               "share": "Follow for a sahih hadith every day", "said": "The Prophet ﷺ said"},
+               "share": "Follow for a sahih hadith every day", "said": "The Prophet ﷺ said",
+               "lessons": "LESSONS FROM THIS HADITH", "lessons_say": "Lessons from this hadith.",
+               "credit": "Explanation and lessons", "more": "Full explanation in the description"},
         "ur": {"head": "روزانہ صحیح حدیث", "excerpt": "(رسول اللہ ﷺ کے الفاظ، مکمل روایت میں سے)",
-               "share": "روزانہ ایک صحیح حدیث کے لیے فالو کریں", "said": "رسول اللہ ﷺ نے فرمایا"}}
+               "share": "روزانہ ایک صحیح حدیث کے لیے فالو کریں", "said": "رسول اللہ ﷺ نے فرمایا",
+               "lessons": "اس حدیث کے فوائد", "lessons_say": "اس حدیث کے فوائد۔",
+               "credit": "شرح اور فوائد", "more": "مکمل شرح ڈسکرپشن میں"}}
 INTRO, OUTRO = 2.0, 3.5      # the first second decides if a Short is watched: the Prophet's ﷺ words at once
+WITH_LESSONS_MAX = 60.0      # with the lessons a Short stays within a minute (whole lessons are left out, never cut)
 DIMMED = (165, 185, 175)
 FADE = 0.6
 # voice polish: remove rumble and hiss, a little less boom, a little more presence (clear words), gentle
@@ -198,6 +203,60 @@ def outro_layer(h, reflection, path, lang="en"):
     _finish(img, path)
 
 
+def lessons_layer(lessons, shown, lit, path, lang="en"):
+    """The lessons as numbered cards (HadeethEnc's words, whole): cards appear one by one as they are read, the
+    one being read bright with a gold border, the earlier ones dimmed. The layout is the same on every frame."""
+    img, d = _layer()
+    ur = lang == "ur"
+    _say(d, TEXT[lang]["lessons"], 44 if not ur else 48, 250 if not ur else 230, GOLD, lang)
+    d.line([(W / 2 - 200, 340), (W / 2 + 200, 340)], fill=GOLD, width=2)
+    fname, lh = (UR_FONT, 2.0) if ur else (EN_FONT, 1.4)
+    pad, gap, num_d = 34, 34, 64
+    text_w_max = W - 2 * 90 - 2 * pad - num_d - 28
+    top, bottom = 400, H - 380
+    size = 46 if not ur else 40
+    while True:                                          # one size that fits all the cards
+        f = font(fname, size)
+        wrapped = [wrap(t, f, text_w_max, ur, "ur" if ur else None) for t in lessons]
+        heights = [max(num_d, len(ls) * size * lh) + 2 * pad for ls in wrapped]
+        if sum(heights) + gap * (len(lessons) - 1) <= bottom - top or size <= 28:
+            break
+        size -= 2
+    y = top + max(0, (bottom - top - sum(heights) - gap * (len(lessons) - 1)) / 3)
+    nf = font(EN_FONT, 38)
+    kw = dict(direction="rtl", language="ur") if ur and video.RAQM else {}
+    for k, (ls, hgt) in enumerate(zip(wrapped, heights)):
+        if k >= shown:
+            break
+        now = k == lit
+        x0, x1 = 90, W - 90
+        d.rounded_rectangle([x0, y, x1, y + hgt], radius=28, fill=(10, 14, 12, 150 if now else 105),
+                            outline=(*GOLD, 255) if now else (*GOLD, 90), width=3 if now else 2)
+        cx = x1 - pad - num_d / 2 if ur else x0 + pad + num_d / 2
+        cy = y + pad + num_d / 2
+        d.ellipse([cx - num_d / 2, cy - num_d / 2, cx + num_d / 2, cy + num_d / 2], fill=GOLD if now else (*GOLD, 120))
+        n = str(k + 1)
+        d.text((cx - text_w(nf, n, False) / 2, cy - 30), n, font=nf, fill=(20, 16, 10))
+        ty = y + pad + (0 if not ur else -6)
+        color = WHITE if now or lit is None else DIMMED
+        for ln in ls:
+            if ur:
+                sh = shape(ln)
+                tx = x1 - pad - num_d - 28 - text_w(f, sh, True, "ur")
+                d.text((tx, ty), sh, font=f, fill=color, **kw)
+            else:
+                d.text((x0 + pad + num_d + 28, ty), ln, font=f, fill=color)
+            ty += int(size * lh)
+        y += hgt + gap
+    if ur:
+        _say(d, TEXT[lang]["credit"] + ":", 30, H - 345, GOLD2, lang)
+        _center(d, "HadeethEnc.com", EN_FONT, 32, H - 285, GOLD2)
+    else:
+        _center(d, f"{TEXT[lang]['credit']}: HadeethEnc.com", EN_FONT, 32, H - 300, GOLD2)
+    _say(d, TEXT[lang]["more"], 26 if not ur else 24, H - 225 if not ur else H - 222, MUTED, lang)
+    _finish(img, path)
+
+
 def footage_track(h, tid, parts, layers, work, lang, log=print):
     """A background of real moving footage (Pexels) that follows what the hadith talks about: each caption part
     shows a clip for the things its own words name (Urdu: the things the English translation names, in order),
@@ -213,6 +272,7 @@ def footage_track(h, tid, parts, layers, work, lang, log=print):
         own = footage.queries_for(p) if lang == "en" else []
         wanted.append(own[0] if own else whole[min(i, len(whole) - 1)] if lang == "ur" else wanted[-1])
     wanted.append(whole[-1])                                         # the closing: the theme's calm picture
+    wanted += [whole[-1]] * (len(layers) - len(wanted))               # (the lessons, before it: the same calm picture)
     X = 0.6                                                           # crossfade
     pieces, credits, seeds = [], [], {}
     try:
@@ -285,8 +345,9 @@ def thumbnail(h, title, style, path, lang="en", bg=None):
     Image.alpha_composite(img, video.shadowed(over)).convert("RGB").save(path, "JPEG", quality=90)
 
 
-def build(h, out_dir, log=print, lang="en"):
-    """Narration, layers and video for one hadith. Returns a dict with the files and the scene plan."""
+def build(h, out_dir, log=print, lang="en", explanation=None):
+    """Narration, layers and video for one hadith (with HadeethEnc's lessons when an explanation is given).
+    Returns a dict with the files and the scene plan."""
     out_dir = Path(out_dir)
     work = out_dir / "work"
     shutil.rmtree(work, ignore_errors=True)
@@ -302,18 +363,30 @@ def build(h, out_dir, log=print, lang="en"):
     arabic = tts.arabic_recording(h) if settings.NARRATION_MODE == "ar_en" else None
     if settings.NARRATION_MODE == "ar_en" and not arabic:
         log("No approved Arabic recording for this hadith: English narration only")
-    files = [work / f"en{i}.mp3" for i in range(len(parts))]
+    from hadith_shorts import explain
+    lessons = explain.video_lessons(explanation, 60 if lang == "en" else 85) if explanation else []
+    spoken = parts + ([TEXT[lang]["lessons_say"]] + lessons if lessons else [])
+    files = [work / f"en{i}.mp3" for i in range(len(spoken))]
     if lang == "ur" and settings.URDU_ENGINE == "omni":
         try:
             log("Urdu voice: the Hayatus Sahaba narrator (OmniVoice)")
-            tts.speak_omni(parts, files, log)
+            tts.speak_omni(spoken, files, log)
         except (tts.TTSError, OSError, subprocess.TimeoutExpired) as e:
             log(f"{e}; using the Asad voice instead")
             for f in files:
                 f.unlink(missing_ok=True)
-    for p, f in zip(parts, files):
+    for p, f in zip(spoken, files):
         secs = tts.duration(f) if f.exists() else tts.speak(p, f, lang)
         segs.append({"text": p, "seconds": secs + settings.PAUSE_SECONDS, "file": f})
+    lesson_segs, segs = segs[len(parts):], segs[:len(parts)]
+    base = INTRO + sum(s["seconds"] for s in segs) + OUTRO
+    while lessons and base + sum(s["seconds"] for s in lesson_segs) > WITH_LESSONS_MAX:
+        lessons.pop()                                    # a whole lesson less (the description has them all)
+        lesson_segs.pop()
+    if not lessons:
+        lesson_segs = []
+    if lessons:
+        log(f"Lessons (HadeethEnc #{explanation['id']}): {len(lessons)} of {len(explanation['lessons'])}")
 
     plan = themes.scene_plan(h, tid, segs, INTRO, OUTRO)
     style = plan["style"]
@@ -325,6 +398,10 @@ def build(h, out_dir, log=print, lang="en"):
     for i, s in enumerate(segs):
         p = work / f"main{i}.png"
         main_layer(h, parts, i, p, lang)
+        layers.append((p, s["seconds"]))
+    for i, s in enumerate(lesson_segs):                  # the heading, then lesson 1, 2, ...
+        p = work / f"lesson{i}.png"
+        lessons_layer(lessons, i, i - 1 if i else None, p, lang)
         layers.append((p, s["seconds"]))
     p = work / "outro.png"
     outro_layer(h, reflection if lang == "en" else "", p, lang)
@@ -344,7 +421,7 @@ def build(h, out_dir, log=print, lang="en"):
         inputs += ["-i", str(arabic)]
         chains.append(f"[{len(inputs) // 2 - 1 + 2}:a]adelay={int((INTRO - 0.4) * 1000)}|{int((INTRO - 0.4) * 1000)}[a0]")
         t = INTRO + tts.duration(arabic)
-    for s in segs:
+    for s in segs + lesson_segs:
         inputs += ["-i", str(s["file"])]
         k = len(inputs) // 2 - 1 + 2
         chains.append(f"[{k}:a]aresample=44100,adelay={int(t * 1000)}|{int(t * 1000)}[a{len(chains)}]")
@@ -374,9 +451,9 @@ def build(h, out_dir, log=print, lang="en"):
     thumbnail(h, title, style, thumb, lang, track)
     plan["captions"] = []
     t = layers[0][1]
-    for s in segs:
+    for s in segs + lesson_segs:
         plan["captions"].append({"start": round(t, 3), "end": round(t + s["seconds"] - settings.PAUSE_SECONDS, 3), "text": s["text"]})
         t += s["seconds"]
     shutil.rmtree(work, ignore_errors=True)
     return {"video": mp4, "thumbnail": thumb, "seconds": total, "plan": plan, "theme": tid, "title": title,
-            "credits": credits}
+            "credits": credits, "lessons": lessons}

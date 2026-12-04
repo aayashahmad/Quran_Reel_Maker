@@ -73,7 +73,8 @@ def _edge(text, out, lang="en"):
 
     async def run():
         voice, rate = (settings.URDU_VOICE, settings.URDU_RATE) if lang == "ur" else (settings.ENGLISH_VOICE, settings.ENGLISH_RATE)
-        await edge_tts.Communicate(spoken(text, lang), voice, rate=rate).save(str(out))
+        # a stalled connection must not hang the run (it would block every later video): give up after 90 s
+        await asyncio.wait_for(edge_tts.Communicate(spoken(text, lang), voice, rate=rate).save(str(out)), 90)
     import time
     for attempt in range(6):                     # the free service sometimes returns no audio: retry with waits
         try:

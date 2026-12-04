@@ -13,9 +13,37 @@ UR_NAMES = {"bukhari": "صحیح بخاری", "muslim": "صحیح مسلم"}
 HASHTAGS_UR = "#حدیث #SahihHadith #DailyHadith #UrduHadith #IslamicShorts #Islam #Shorts"
 
 
-def metadata(h, title, lang="en"):
+LESSONS_HEAD = {"en": "Lessons from this hadith", "ur": "اس حدیث کے فوائد"}
+EXPLAIN_HEAD = {"en": "Explanation", "ur": "شرح"}
+READ_MORE = {"en": "The full explanation", "ur": "مکمل شرح"}
+
+
+def explanation_lines(e, lang, whole=True):
+    """HadeethEnc's lessons and explanation, unchanged, with its name and the hadith's page (nothing is cut: when
+    the text does not fit, it is left out and the link is given instead)."""
+    if not e:
+        return []
+    src = e.get("source", "HadeethEnc.com")
+    head = f"{LESSONS_HEAD[lang]}، {src} سے:" if lang == "ur" else f"{LESSONS_HEAD[lang]}, from {src}:"
+    out = ["", head] + [f"• {x}" for x in e["lessons"]]
+    if whole:
+        out += ["", f"{EXPLAIN_HEAD[lang]}:", e["explanation"]]
+    return out + [f"{READ_MORE[lang]}: {e['url']}" if not whole else f"Source: {e['url']}"]
+
+
+def fit_description(head, tail, e, lang):
+    for variant in ((True, True), (True, False), (False, False)):
+        block = explanation_lines(e, lang, variant[1]) if variant[0] else (
+            ["", f"{READ_MORE[lang]} ({e.get('source', 'HadeethEnc.com')}): {e['url']}"] if e else [])
+        desc = "\n".join(l for l in head + block + tail if l is not None)
+        if len(desc) <= 4900:
+            return desc
+    return desc[:4900]
+
+
+def metadata(h, title, lang="en", explanation=None):
     if lang == "ur":
-        return metadata_ur(h, title)
+        return metadata_ur(h, title, explanation)
     yt_title = hook_title(source.key_words(h), f" | {h.citation}") \
         or f"{title} | {h.citation} | Daily Sahih Hadith #Shorts"
     if len(yt_title) > 100:
@@ -26,11 +54,11 @@ def metadata(h, title, lang="en"):
              f"Reference: {h.citation}" + (f", {h.book}" if h.book else ""),
              f"Source: {h.url}",
              f"English translation: {h.translator}. Arabic and English text: {source.DATASET}.",
-             "Narration: AI voice (Microsoft Edge neural text-to-speech)." if settings.TTS_ENGINE == "edge" else "",
-             "", "Follow for one sahih hadith every day. Share it with someone who needs it.", "",
-             "This is the hadith as narrated, not a fatwa: for rulings ask a qualified scholar.",
-             "", "Make your own Quran reels, free: https://quranreelmaker.xyz", "", HASHTAGS]
-    desc = "\n".join(l for l in lines if l is not None)[:4900]
+             "Narration: AI voice (Microsoft Edge neural text-to-speech)." if settings.TTS_ENGINE == "edge" else ""]
+    tail = ["", "Follow for one sahih hadith every day. Share it with someone who needs it.", "",
+            "This is the hadith as narrated, not a fatwa: for rulings ask a qualified scholar.",
+            "", "Make your own Quran reels, free: https://quranreelmaker.xyz", "", HASHTAGS]
+    desc = fit_description(lines, tail, explanation, "en")
     tags = ["Sahih Hadith", "Daily Hadith", "Hadith", source.NAMES[h.collection], title.replace("On ", ""),
             "Hadith in English", "Islamic Shorts", "Sunnah", "Prophet Muhammad", "Islam"]
     return yt_title, desc, tags
@@ -88,7 +116,7 @@ def upload(path, title, desc, tags, thumbnail=None, when=None):
     return vid
 
 
-def metadata_ur(h, title):
+def metadata_ur(h, title, explanation=None):
     yt_title = hook_title(source.key_words(h, "ur"), f" | {UR_NAMES[h.collection]} {h.display_number}") \
         or f"{title} | {UR_NAMES[h.collection]} {h.display_number} | روزانہ حدیث #Shorts"[:100]
     lines = [f"رسول اللہ ﷺ نے فرمایا: {source.key_words(h, 'ur', 40)}" if source.key_words(h, "ur") else
@@ -98,10 +126,10 @@ def metadata_ur(h, title):
              f"حوالہ: {h.citation}" + (f", {h.book}" if h.book else ""),
              f"Source: {h.url}",
              f"Urdu translation: {source.URDU_SOURCE}. Arabic: {source.DATASET}.",
-             "Narration: AI voice (Microsoft Edge neural text-to-speech)." if settings.TTS_ENGINE == "edge" else "",
-             "", "روزانہ ایک صحیح حدیث کے لیے فالو کریں، اور کسی کو بھیجیں جسے اس کی ضرورت ہو۔", "",
-             "یہ حدیث جیسی روایت ہوئی ویسی پیش کی گئی ہے، فتویٰ نہیں۔ شرعی مسئلے کے لیے مستند عالم سے پوچھیں۔",
-             "", "اپنی قرآن ریل مفت بنائیں: https://quranreelmaker.xyz", "", HASHTAGS_UR]
+             "Narration: AI voice (Microsoft Edge neural text-to-speech)." if settings.TTS_ENGINE == "edge" else ""]
+    tail = ["", "روزانہ ایک صحیح حدیث کے لیے فالو کریں، اور کسی کو بھیجیں جسے اس کی ضرورت ہو۔", "",
+            "یہ حدیث جیسی روایت ہوئی ویسی پیش کی گئی ہے، فتویٰ نہیں۔ شرعی مسئلے کے لیے مستند عالم سے پوچھیں۔",
+            "", "اپنی قرآن ریل مفت بنائیں: https://quranreelmaker.xyz", "", HASHTAGS_UR]
     tags = ["حدیث", "صحیح حدیث", "Urdu Hadith", "Hadith in Urdu", "Sahih Hadith", "Daily Hadith", source.NAMES[h.collection],
             UR_NAMES[h.collection], "Islamic Shorts", "Islam"]
-    return yt_title, "\n".join(lines)[:4900], tags
+    return yt_title, fit_description(lines, tail, explanation, "ur"), tags

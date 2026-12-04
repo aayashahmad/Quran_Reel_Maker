@@ -248,3 +248,74 @@ def test_hook_is_the_prophets_own_words_and_repeats_are_skipped():
     assert title.startswith("“If you knew") and title.endswith("Sahih al-Bukhari 6486") and len(title) <= 100
     assert source.same_saying(source.get("muslim:6828"), source.get("muslim:6820"))      # one hadith, two chains
     assert not source.same_saying(source.get("muslim:6828"), source.get("bukhari:108"))
+
+
+# --- HadeethEnc explanations and Instagram -------------------------------------------------------------------------
+from hadith_shorts import explain, instagram  # noqa: E402
+
+LESSON_E = {"id": "2962", "url": "https://hadeethenc.com/en/browse/hadith/2962", "credit": explain.CREDIT["en"],
+            "title": "t", "explanation": "word " * 900,
+            "source": explain.SOURCE["en"], "lessons": ["First lesson in a few words.", "Second lesson " + "long " * 40, "Third lesson, short."]}
+
+
+def test_hadeethenc_matching_is_by_the_prophets_words_in_order():
+    quote = explain._words(explain.quoted('عن أبي هريرة قال: قال رسول الله ﷺ: «إنما الأعمال بالنيات وإنما لكل امرئ ما نوى»'))
+    assert quote[0] == "انما" and len(quote) == 8                 # only the words inside « »
+    ours = explain._words("حدثنا الحميدي قال إنما الأعمال بالنيات وإنما لكل امرئ ما نوى فمن كانت هجرته")
+    assert explain.match_share(quote, ours) == 1.0
+    assert explain.match_share(quote, list(reversed(ours))) < explain.MIN_MATCH     # same words, wrong order
+
+
+def test_lessons_are_whole_and_fit_the_video():
+    got = explain.video_lessons(LESSON_E, 45)
+    assert got == ["First lesson in a few words.", "Third lesson, short."] or got[0] == LESSON_E["lessons"][0]
+    assert all(x in LESSON_E["lessons"] for x in explain.video_lessons(LESSON_E, 200))    # never cut or rewritten
+
+
+def test_description_never_cuts_the_explanation():
+    h = source.get("bukhari:6486")
+    _, desc, _ = publish.metadata(h, "On the Hereafter", "en", LESSON_E)
+    assert len(desc) <= 4900 and LESSON_E["url"] in desc and "HadeethEnc.com" in desc
+    assert LESSON_E["explanation"].strip() not in desc            # too long: left out whole, the link given instead
+    assert all(f"• {x}" in desc for x in LESSON_E["lessons"])     # every lesson, unchanged
+    short = {**LESSON_E, "explanation": "A short explanation."}
+    _, desc, _ = publish.metadata(h, "On the Hereafter", "en", short)
+    assert "A short explanation." in desc
+
+
+def test_instagram_caption_and_reel_flow(monkeypatch, tmp_path):
+    h = source.get("bukhari:6486")
+    cap = instagram.caption(h, "en", LESSON_E)
+    assert len(cap) <= 2200 and "Sahih al-Bukhari 6486" in cap and "#hadith" in cap
+    assert cap.count("#") <= 30
+    cfg = tmp_path / "ig.json"
+    cfg.write_text('{"token": "SECRET-TOKEN", "user_id": "17841", "refreshed": 9999999999}')
+    monkeypatch.setattr(instagram, "CONFIG", cfg)
+    calls = []
+
+    class R:
+        def __init__(self, d, code=200):
+            self.d, self.status_code, self.text = d, code, str(d)
+
+        def json(self):
+            return self.d
+
+    def post(url, data=None, headers=None, timeout=None, params=None):
+        calls.append(url)
+        if url.endswith("/media"):
+            return R({"id": "C1", "uri": "https://rupload.facebook.com/ig-api-upload/v23.0/C1"})
+        if "rupload" in url:
+            assert headers["Authorization"] == "OAuth SECRET-TOKEN" and headers["offset"] == "0"
+            return R({"success": True})
+        return R({"id": "M1"})
+
+    monkeypatch.setattr(instagram.requests, "post", post)
+    monkeypatch.setattr(instagram.requests, "get", lambda url, params=None, timeout=None: R({"status_code": "FINISHED"}))
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"0" * 2000)
+    assert instagram.post_reel(video, cap, log=lambda m: None) == "M1"
+    assert [c.rsplit("/", 1)[-1] for c in calls] == ["media", "C1", "media_publish"]
+    monkeypatch.setattr(instagram.requests, "post", lambda *a, **k: R({"error": {"message": "bad", "code": 190}}, 400))
+    with pytest.raises(instagram.InstagramError) as err:
+        instagram.post_reel(video, cap, log=lambda m: None)
+    assert "SECRET-TOKEN" not in str(err.value)                    # the token never reaches a log
