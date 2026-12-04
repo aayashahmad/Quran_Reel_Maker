@@ -12,7 +12,9 @@ export SLOT_TIMES="09:00,15:00,21:00" LAPTOP_SLOTS="1,2,3" SLOT_LANGS="en,ur,en"
 [ -f "$HOME/.quranreel-pexels" ] && export PEXELS_API_KEY="$(cat "$HOME/.quranreel-pexels")"
 
 PY="$PWD/.venv/bin/python"
-git pull -q --rebase || { echo "$(date) git pull failed"; exit 1; }
+# keep any local history change (a run cut short, a new column) so it can never block the pull
+git add hadith_shorts/history.sqlite && git commit -qm "hadith history (Mac)" 2>/dev/null
+git pull -q --rebase --autostash || { git rebase --abort 2>/dev/null; echo "$(date) git pull failed"; exit 1; }
 "$PY" hadith_shorts/due.py | grep -q "due=true" || exit 0
 echo "$(date) making the Mac's hadith video"
 "$PY" -m hadith_shorts daily
