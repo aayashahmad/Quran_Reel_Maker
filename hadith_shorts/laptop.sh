@@ -8,7 +8,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" DYLD_LIBRARY_PATH="/opt/homebrew/opt/expat/lib:/opt/homebrew/lib"
 export RUNNER=laptop URDU_ENGINE=omni ENABLE_PUBLICATION=true YOUTUBE_PRIVACY_STATUS=public
-export SLOT_TIMES="09:00,15:00,21:00" LAPTOP_SLOTS="1,2,3" SLOT_LANGS="en,ur,en" VIDEOS_PER_DAY=3
+export SPEECH_BUBBLES=true SLOT_TIMES="09:00,15:00,21:00" LAPTOP_SLOTS="1,2,3" SLOT_LANGS="en,ur,en" VIDEOS_PER_DAY=3
 [ -f "$HOME/.quranreel-pexels" ] && export PEXELS_API_KEY="$(cat "$HOME/.quranreel-pexels")"
 
 PY="$PWD/.venv/bin/python"

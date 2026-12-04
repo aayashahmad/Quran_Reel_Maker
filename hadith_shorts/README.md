@@ -14,7 +14,11 @@ reuses the shared hadith data, fonts, animated backgrounds and the YouTube login
    timing comes from the real audio length. The Arabic is shown, not synthesised (see *Arabic audio*).
 4. **Visuals**: a theme from the translation (intention, patience, charity...) picks one of the site's 11 procedural
    animated backgrounds, a camera move and a colour grade. No people, prophets or angels are ever drawn.
-5. **Render** with FFmpeg: opening hook (Arabic + topic), the Arabic with the English lit part by part, and a closing
+5. **Speech bubbles** (English, `SPEECH_BUBBLES=true`): what is said inside "…" in the hadith is drawn in a
+   bubble, under the hadith's own words that introduce it ("Allah's Messenger ﷺ said," / "It was asked,"). Nothing is
+   added or reworded, and no one is drawn. A hadith too long for bubbles, and Urdu (whose text has no quote marks
+   and can end with a narrator's note), keep the plain layout.
+6. **Render** with FFmpeg: opening hook (Arabic + topic), the Arabic with the English lit part by part, and a closing
    card (reference, sunnah.com link, translator). H.264 + AAC, thumbnail and a metadata JSON with the scene plan.
 6. **Check**: Arabic shaping (libraqm), source text, size, length, codecs and audio level.
 7. **Upload** (only if `ENABLE_PUBLICATION=true`) with the configured privacy, optionally scheduled.

@@ -319,3 +319,21 @@ def test_instagram_caption_and_reel_flow(monkeypatch, tmp_path):
     with pytest.raises(instagram.InstagramError) as err:
         instagram.post_reel(video, cap, log=lambda m: None)
     assert "SECRET-TOKEN" not in str(err.value)                    # the token never reaches a log
+
+
+def test_speech_bubbles_follow_the_quotes():
+    from hadith_shorts import render
+    text = ('Narrated Abu Huraira:Allah\'s Messenger (ﷺ) said, "When honesty is lost, then wait for the Hour." '
+            'It was asked, "How will honesty be lost, O Allah\'s Messenger (ﷺ)?" He said, "When authority is given')
+    parts = tts.segments(text)
+    blocks = render.bubble_blocks(text, parts)
+    assert [k for k, _ in blocks] == ["tell", "say", "tell", "say", "tell", "say"]
+    said = [" ".join(w for w, _ in ws) for k, ws in blocks if k == "say"]
+    assert said[0] == "When honesty is lost, then wait for the Hour."          # quote marks dropped, words kept
+    assert said[1].endswith("Messenger ﷺ?")                            # ﷺ never alone on a line
+    assert " ".join(w for w, _ in blocks[0][1]).startswith("Narrated Abu Huraira: Allah's")
+    words = [w for _, ws in blocks for w, _ in ws]
+    import re
+    letters = lambda t: re.sub(r"[\W_]", "", t)
+    assert letters("".join(words)) == letters(text)                              # nothing added or lost
+    assert render.bubble_blocks("Ibn Umar reported him as saying:He who seeks it", ["Ibn Umar reported him as saying:He who seeks it"]) is None

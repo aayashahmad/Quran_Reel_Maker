@@ -2,6 +2,7 @@
 procedural loops, with a slow camera move and a colour grade per theme), the text layers timed to the narration,
 and the narration audio. Output: 1080x1920 H.264 + AAC MP4, plus a thumbnail and a metadata JSON."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -123,6 +124,108 @@ def _urdu(d, parts, lit, y, max_h):
     return y
 
 
+# ---- speech bubbles (English): the hadith's own words, what is said inside "..." drawn in a bubble ----
+BUBBLE_FILL, BUBBLE_DIM = (14, 26, 24, 215), (150, 165, 158)
+
+
+def bubble_blocks(english, parts):
+    """The English as [(kind, [(word, part)])], kind "say" for words inside double quotes (the quote marks
+    dropped: the bubble shows it is speech), "tell" for the narration around them. None when the words can't be
+    lined up with the spoken parts or nothing is quoted."""
+    tokens = english.split()
+    owner = [i for i, p in enumerate(parts) for _ in p.split()]
+    if len(owner) != len(tokens) or [w for p in parts for w in p.split()] != tokens:
+        return None
+    blocks, inside = [], False
+    for tok, part in zip(tokens, owner):
+        n_open, n_plain = tok.count("\u201c"), tok.count('"')
+        say = inside or n_open > 0 or (n_plain and not inside and tok.lstrip("(").startswith('"'))
+        for ch in tok:                                   # the quote state after this word
+            if ch == "\u201c":
+                inside = True
+            elif ch == "\u201d":
+                inside = False
+            elif ch == '"':
+                inside = not inside
+        word = re.sub('["\u201c\u201d]', "", tok) if say else tok
+        if not word:
+            continue
+        kind = "say" if say else "tell"
+        if blocks and blocks[-1][0] == kind:
+            blocks[-1][1].append((word, part))
+        else:
+            blocks.append((kind, [(word, part)]))
+    if not any(k == "say" for k, _ in blocks):
+        return None
+    out = []
+    for k, ws in blocks:
+        merged = []
+        for w, i in ws:
+            w = re.sub(r":(?=[A-Za-z`'])", ": ", w.replace("(\ufdfa)", "\ufdfa"))   # "Huraira:Allah's" in the source
+            if merged and w.startswith("\ufdfa"):
+                merged[-1] = (merged[-1][0] + "\u00a0" + w, merged[-1][1])          # ﷺ stays with its word
+            else:
+                merged.append((w, i))
+        out.append((k, merged))
+    return out
+
+
+def _word_lines(f, words, max_w):
+    space = text_w(f, " ", False)
+    lines, cur, cur_w = [], [], 0
+    for w, i in words:
+        ww = text_w(f, w, False)
+        if cur and cur_w + space + ww > max_w:
+            lines.append((cur, cur_w))
+            cur, cur_w = [], 0
+        cur_w += (space if cur else 0) + ww
+        cur.append((w, i, ww))
+    if cur:
+        lines.append((cur, cur_w))
+    return lines, space
+
+
+def _bubbles(img, d, blocks, lit, y, max_h):
+    """Narration as plain lines, each quote in a rounded bubble whose tail points up to the words that
+    introduce it. The part being read is bright, the rest dimmed; the size shrinks until all of it fits."""
+    pad, gap, inner = 38, 26, W - 150 - 2 * 38
+    total = 0
+    for size in range(46, 31, -2):                       # never smaller than easy reading on a phone
+        f, lh = font(EN_FONT, size), int(size * 1.45)
+        laid = []
+        for kind, words in blocks:
+            lines, space = _word_lines(f, words, inner if kind == "say" else W - 150)
+            h_ = len(lines) * lh + (2 * pad if kind == "say" else 0)
+            laid.append((kind, lines, space, h_))
+        total = sum(h_ for *_, h_ in laid) + gap * (len(laid) - 1)
+        if total <= max_h:
+            break
+    else:
+        return None                                      # too long for bubbles: the plain layout instead
+    y += max(0, (max_h - total) // 3)                   # a little above the middle of the free space
+    for kind, lines, space, h_ in laid:
+        if kind == "say":
+            x0, x1 = 75, W - 75
+            here = any(i == lit for line, _ in lines for _, i, _ in line)
+            edge = GOLD2 if here else GOLD
+            d.rounded_rectangle([x0, y, x1, y + h_], radius=34, fill=BUBBLE_FILL, outline=edge, width=4 if here else 3)
+            tx = W // 2
+            d.polygon([(tx - 26, y + 2), (tx + 26, y + 2), (tx, y - 30)], fill=BUBBLE_FILL)   # the tail
+            d.line([(tx - 26, y), (tx, y - 30), (tx + 26, y)], fill=edge, width=4 if here else 3)
+            ty = y + pad
+        else:
+            ty = y
+        for line, lw in lines:
+            x = (W - lw) / 2
+            for w, i, ww in line:
+                c = (WHITE if i == lit else BUBBLE_DIM) if kind == "say" else (GOLD2 if i == lit else MUTED)
+                d.text((x, ty), w, font=f, fill=WHITE if lit is None else c)
+                x += ww + space
+            ty += lh
+        y += h_ + gap
+    return y
+
+
 def _layer():
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     return img, ImageDraw.Draw(img)
@@ -173,7 +276,9 @@ def main_layer(h, parts, lit, path, lang="en"):
         _say(d, TEXT[lang]["excerpt"], 26 if lang == "en" else 24, y + 2, MUTED, lang)
         y += 40 if lang == "en" else 56
     d.line([(W / 2 - 180, y + 24), (W / 2 + 180, y + 24)], fill=GOLD, width=2)
-    (_urdu if lang == "ur" else _english)(d, parts, lit, y + 64, H - (y + 64) - 330)
+    blocks = bubble_blocks(h.english, parts) if settings.SPEECH_BUBBLES and lang == "en" else None
+    if not (blocks and _bubbles(img, d, blocks, lit, y + 96, H - (y + 96) - 330)):
+        (_urdu if lang == "ur" else _english)(d, parts, lit, y + 64, H - (y + 64) - 330)
     if lang == "ur":
         _say(d, _citation(h, lang), 32, H - 260, GOLD, lang)
     else:

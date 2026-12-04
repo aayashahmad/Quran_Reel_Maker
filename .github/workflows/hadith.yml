@@ -62,6 +62,7 @@ jobs:
           ENGLISH_VOICE: ${{ vars.HADITH_VOICE || 'en-GB-RyanNeural' }}
           ENGLISH_RATE: ${{ vars.HADITH_VOICE_RATE || '-8%' }}
           SLOT_LANGS: ${{ vars.HADITH_LANGS || 'en,ur,en' }}
+          SPEECH_BUBBLES: "true"
       - name: Keep the video for review
         if: always()
         uses: actions/upload-artifact@v4
