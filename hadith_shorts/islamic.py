@@ -1,6 +1,6 @@
 """Real Islamic footage for the hadith Shorts' background: mosques, minarets, domes, lanterns, the Quran, prayer
 beads, the crescent moon, geometric patterns and calligraphy. From Pixabay or Pexels (free to use; credited
-anyway), or clips the owner downloaded by hand.
+anyway), Mixkit (free, no key) or clips the owner downloaded by hand.
 
 No people, ever: a search for "mosque" also finds clips of worshippers, so nothing is used straight from a search.
 Every clip is looked at first (a sheet of frames from start to end) and only the ones with no person in any frame
@@ -12,6 +12,7 @@ themselves live in data/footage/islamic/ (not in git) and are downloaded again b
                                                       data/footage/islamic/review/<id>.jpg to look at
   python -m hadith_shorts.islamic add <folder>       candidates from mp4 files downloaded by hand
   python -m hadith_shorts.islamic approve <subject> <id> [<id>...]     approve looked-at clips
+  python -m hadith_shorts.islamic mixkit <subject> <number>:<page-slug> ...   approve looked-at Mixkit clips
   python -m hadith_shorts.islamic status             how many approved clips each subject has
 
 Keys (free; never in git): ~/.quranreel-pixabay (pixabay.com/api/docs, shown there once logged in) and
@@ -206,6 +207,10 @@ def clip(vid):
     if not out.exists():
         kind, _, num = vid.partition("-")
         try:
+            if kind == "mixkit":
+                DIR.mkdir(parents=True, exist_ok=True)
+                ok = any(_download(_mixkit_link(num, q), out) for q in (1080, 720) if _exists(_mixkit_link(num, q)))
+                return (out, _credit(meta)) if ok else (None, None)
             if kind == "pixabay" and _key("pixabay"):
                 link = next((l for _, _, l in _pixabay(None, vid=num)), None)
             elif kind == "pexels" and _key("pexels"):
@@ -219,7 +224,33 @@ def clip(vid):
                 return None, None
         except (requests.RequestException, ValueError, KeyError):
             return None, None
-    return out, {"by": meta.get("by", ""), "url": meta.get("url", ""), "source": meta.get("source", "")}
+    return out, _credit(meta)
+
+
+def _credit(meta):
+    return {"by": meta.get("by", ""), "url": meta.get("url", ""), "source": meta.get("source", "")}
+
+
+def _mixkit_link(num, q):
+    return f"https://assets.mixkit.co/videos/{num}/{num}-{q}.mp4"
+
+
+def _exists(url):
+    try:
+        return requests.head(url, headers=UA, timeout=20, allow_redirects=True).status_code == 200
+    except requests.RequestException:
+        return False
+
+
+def mixkit(subject, items):
+    """Approve Mixkit clips that were looked at frame by frame ("<number>:<page-slug>"); Mixkit's free licence
+    allows them in videos, credit not required (given anyway)."""
+    data = approved()
+    for item in items:
+        num, _, slug = item.partition(":")
+        data[f"mixkit-{num}"] = {"subject": subject, "by": "Mixkit",
+                                 "url": f"https://mixkit.co/free-stock-video/{slug}-{num}/", "source": "Mixkit"}
+    APPROVED.write_text(json.dumps(dict(sorted(data.items())), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def pick(english, n, seed):
@@ -263,6 +294,8 @@ if __name__ == "__main__":
         fetch()
     elif cmd == ["add"] and len(sys.argv) > 2:
         add(sys.argv[2])
+    elif cmd == ["mixkit"] and len(sys.argv) > 3:
+        mixkit(sys.argv[2], sys.argv[3:])
     elif cmd == ["approve"] and len(sys.argv) > 3:
         approve(sys.argv[2], sys.argv[3:])
     elif cmd == ["status"]:
