@@ -369,6 +369,11 @@ def footage_track(h, tid, parts, layers, work, lang, log=print):
     procedural loop is used then). Returns (path, credits)."""
     import os
     from qissa import footage
+    from hadith_shorts import islamic
+    if settings.ISLAMIC_FOOTAGE and islamic.approved():
+        got = islamic_track(h, layers, work, log)
+        if got[0]:
+            return got
     if not os.getenv("PEXELS_API_KEY"):
         return None, []
     whole = footage.queries_for(h.english) + [themes.FOOTAGE.get(tid, themes.FOOTAGE["default"])]
@@ -378,7 +383,6 @@ def footage_track(h, tid, parts, layers, work, lang, log=print):
         wanted.append(own[0] if own else whole[min(i, len(whole) - 1)] if lang == "ur" else wanted[-1])
     wanted.append(whole[-1])                                         # the closing: the theme's calm picture
     wanted += [whole[-1]] * (len(layers) - len(wanted))               # (the lessons, before it: the same calm picture)
-    X = 0.6                                                           # crossfade
     pieces, credits, seeds = [], [], {}
     try:
         for k, (q, (_, sec)) in enumerate(zip(wanted, layers)):
@@ -394,36 +398,82 @@ def footage_track(h, tid, parts, layers, work, lang, log=print):
             if credit and credit not in credits:
                 credits.append(credit)
             pieces.append([clip, sec])
-        files = []
-        for k, (clip, sec) in enumerate(pieces):
-            length = sec + (X if k < len(pieces) - 1 else 0)
-            z = "1.10-0.08*t/%f" % length if k % 2 else "1.02+0.08*t/%f" % length
-            out = work / f"bg{k}.mp4"
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-i", str(clip), "-t", f"{length:.3f}",
-                            "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=30,"
-                                   f"scale=w='ceil({W}*({z})/2)*2':h='ceil({H}*({z})/2)*2':eval=frame,crop={W}:{H},"
-                                   f"eq=saturation=0.85:contrast=1.03,gblur=sigma=2.5,"   # soft and veiled: the text stays easy to read
-                                   f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.4:t=fill,setsar=1",
-                            "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(out)], check=True,
-                           capture_output=True)
-            files.append(out)
-        track = work / "bg.mp4"
-        if len(files) == 1:
-            return files[0], credits
-        args, chain, prev, t = [], [], "0:v", 0.0
-        for f in files:
-            args += ["-i", str(f)]
-        for k in range(1, len(files)):
-            t += pieces[k - 1][1]
-            chain.append(f"[{prev}][{k}:v]xfade=transition=fade:duration={X}:offset={t:.3f}[x{k}]")
-            prev = f"x{k}"
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args, "-filter_complex", ";".join(chain), "-map", f"[{prev}]",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(track)], check=True, capture_output=True)
+        track = _join(pieces, work)
         log(f"Footage: {', '.join(dict.fromkeys(wanted))}")
         return track, credits
     except subprocess.CalledProcessError as e:
         log(f"footage failed ({(e.stderr or b'').decode()[-200:]}); using the animated background")
         return None, []
+
+
+def _join(pieces, work, blur=2.5, veil=0.4):
+    """[(clip, seconds)] -> one background video: a slow zoom in or out on each clip, soft and darkened so the
+    text stays easy to read, and crossfades between them."""
+    X = 0.6
+    files = []
+    for k, (clip, sec) in enumerate(pieces):
+        length = sec + (X if k < len(pieces) - 1 else 0)
+        z = "1.10-0.08*t/%f" % length if k % 2 else "1.02+0.08*t/%f" % length
+        out = work / f"bg{k}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-i", str(clip), "-t", f"{length:.3f}",
+                        "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=30,"
+                               f"scale=w='ceil({W}*({z})/2)*2':h='ceil({H}*({z})/2)*2':eval=frame,crop={W}:{H},"
+                               f"eq=saturation=0.85:contrast=1.03,gblur=sigma={blur},"
+                               f"drawbox=x=0:y=0:w=iw:h=ih:color=black@{veil}:t=fill,setsar=1",
+                        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(out)], check=True,
+                       capture_output=True)
+        files.append(out)
+    if len(files) == 1:
+        return files[0]
+    track = work / "bg.mp4"
+    args, chain, prev, t = [], [], "0:v", 0.0
+    for f in files:
+        args += ["-i", str(f)]
+    for k in range(1, len(files)):
+        t += pieces[k - 1][1]
+        chain.append(f"[{prev}][{k}:v]xfade=transition=fade:duration={X}:offset={t:.3f}[x{k}]")
+        prev = f"x{k}"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args, "-filter_complex", ";".join(chain), "-map", f"[{prev}]",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(track)], check=True, capture_output=True)
+    return track
+
+
+ISLAMIC_EVERY = 8.0      # a new Islamic clip about every 8 seconds, at a change of text
+
+
+def islamic_track(h, layers, work, log=print):
+    """The background from approved, people-free Islamic footage (mosques, lanterns, the Quran...; see
+    hadith_shorts/islamic.py), chosen for what the hadith is about. (None, []) if it can't be made."""
+    from hadith_shorts import islamic
+    spans = []                                          # layer times grouped into pieces of about 8 seconds
+    for _, sec in layers:
+        if spans and spans[-1] < ISLAMIC_EVERY:
+            spans[-1] += sec
+        else:
+            spans.append(sec)
+    if len(spans) > 1 and spans[-1] < 3:               # no short flash of a clip at the end
+        spans[-2] += spans.pop()
+    ids = islamic.pick(h.english, len(spans), seed=f"{h.collection}:{h.number}")
+    pieces, credits = [], []
+    for vid, sec in zip(ids, spans):
+        clip, credit = islamic.clip(vid)
+        if not clip:
+            continue
+        pieces.append([clip, sec])
+        if credit not in credits:
+            credits.append(credit)
+    if not pieces:
+        return None, []
+    if len(pieces) < len(spans):                        # a clip could not be had: the others share its time
+        extra = sum(spans) - sum(sec for _, sec in pieces)
+        pieces[-1][1] += extra
+    try:
+        track = _join(pieces, work, blur=1.2, veil=0.45)
+    except subprocess.CalledProcessError as e:
+        log(f"Islamic footage failed ({(e.stderr or b'').decode()[-200:]}); using another background")
+        return None, []
+    log(f"Footage (Islamic): {', '.join(islamic.approved()[v]['subject'] for v in ids[:len(pieces)])}")
+    return track, credits
 
 
 def thumbnail(h, title, style, path, lang="en", bg=None):

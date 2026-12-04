@@ -337,3 +337,18 @@ def test_speech_bubbles_follow_the_quotes():
     letters = lambda t: re.sub(r"[\W_]", "", t)
     assert letters("".join(words)) == letters(text)                              # nothing added or lost
     assert render.bubble_blocks("Ibn Umar reported him as saying:He who seeks it", ["Ibn Umar reported him as saying:He who seeks it"]) is None
+
+
+def test_islamic_footage_pick(tmp_path, monkeypatch):
+    import json
+    from hadith_shorts import islamic
+    f = tmp_path / "approved.json"
+    f.write_text(json.dumps({"1": {"subject": "mosque", "by": "a", "url": "u"}, "2": {"subject": "mosque_inside", "by": "b", "url": "u"},
+                             "3": {"subject": "quran", "by": "c", "url": "u"}, "4": {"subject": "lantern", "by": "d", "url": "u"}}))
+    monkeypatch.setattr(islamic, "APPROVED", f)
+    ids = islamic.pick("Whoever prays the night prayer in the mosque", 3, seed="bukhari:1")
+    assert ids[0] == "2" and len(set(ids)) == 3                     # prayer: the inside of a mosque first, no repeats
+    assert islamic.pick("Allah loves", 9, seed="x") and len(islamic.pick("Allah loves", 9, seed="x")) == 4
+    assert islamic.pick("a", 2, seed="s1") == islamic.pick("a", 2, seed="s1")     # the same hadith: the same choice
+    monkeypatch.setattr(islamic, "APPROVED", tmp_path / "none.json")
+    assert islamic.pick("a", 2, seed="s") == []                     # nothing approved: no Islamic footage

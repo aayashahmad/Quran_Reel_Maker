@@ -25,6 +25,7 @@ SAY_VOICE = os.getenv("SAY_VOICE", "Daniel")
 ARABIC_AUDIO_DIR = Path(os.getenv("ARABIC_AUDIO_DIR", str(HERE / "arabic_audio")))  # <ref>.mp3, human-recorded
 PAUSE_SECONDS = float(os.getenv("PAUSE_SECONDS", "0.35"))
 INCLUDE_REFLECTION = _bool("INCLUDE_REFLECTION", False)    # a short reflection, clearly labelled as ours
+ISLAMIC_FOOTAGE = _bool("ISLAMIC_FOOTAGE", True)            # approved Islamic footage behind the text
 SPEECH_BUBBLES = _bool("SPEECH_BUBBLES", False)            # English: what is said, in speech bubbles
 VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH", "1080"))
 VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "1920"))
